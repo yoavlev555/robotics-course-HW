@@ -38,3 +38,24 @@ def sample_free_configurations(cspace, n_samples, rng, max_attempts=None, batch_
 
     samples = np.vstack(kept) if kept else np.empty((0, 2))
     return samples[:n_samples], attempts
+
+
+def points_along_segment(p, q, step):
+    """Points from p to q, both ends included, at most `step` metres apart. Shape (n, 2)."""
+    p = np.asarray(p, dtype=float)
+    q = np.asarray(q, dtype=float)
+    length = np.linalg.norm(q - p)
+    n = max(2, int(np.ceil(length / step)) + 1)
+    s = np.linspace(0.0, 1.0, n)[:, None]
+    # linear interpolation q(s) = (1 - s) * p + s * q
+    return (1.0 - s) * p + s * q
+
+
+def is_edge_free(cspace, p, q, step=None):
+    """True if the whole straight segment p-q is in free space and inside the map."""
+    if step is None:
+        # quarter of a cell, so a cell can only be missed if the segment
+        # crosses it for less than that
+        step = cspace.resolution / 4
+    points = points_along_segment(p, q, step)
+    return bool(np.all(is_free(cspace, points[:, 0], points[:, 1])))

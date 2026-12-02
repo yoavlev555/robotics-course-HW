@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from hw02_planner.grid import GridMap
 from hw02_planner.cspace import build_cspace, is_free
-from hw02_planner.prm import sample_free_configurations
+from hw02_planner.prm import sample_free_configurations, points_along_segment, is_edge_free
 
 NPZ = Path.home() / 'robotics-course-HW/build/hw02/demo_map/raw_map.npz'
 
@@ -47,3 +47,38 @@ def test_budget_on_fully_blocked_map():
         blocked, 50, np.random.default_rng(0), max_attempts=2000)
     assert len(samples) == 0             # nothing free to find...
     assert attempts == 2000              # ...and it stopped exactly at the budget
+
+
+# ---------- Step 2: edge checking ----------
+
+def test_segment_points():
+    pts = points_along_segment((2.0, 1.0), (4.0, 3.0), 0.1)
+    assert np.allclose(pts[0], (2.0, 1.0))
+    assert np.allclose(pts[-1], (4.0, 3.0))
+    gaps = np.linalg.norm(np.diff(pts, axis=0), axis=1)
+    assert np.all(gaps <= 0.1 + 1e-12)
+
+
+def test_zero_length_segment():
+    pts = points_along_segment((1.0, 1.0), (1.0, 1.0), 0.1)
+    assert pts.shape == (2, 2)
+
+
+def test_edge_through_pillar_rejected(cspace):
+    # both ends are free, the pillar at (3, 2.15) is in between
+    assert is_free(cspace, 2.0, 2.15)
+    assert is_free(cspace, 4.0, 2.15)
+    assert not is_edge_free(cspace, (2.0, 2.15), (4.0, 2.15))
+
+
+def test_edge_through_gap_accepted(cspace):
+    assert is_edge_free(cspace, (2.0, 3.0), (4.0, 3.0))
+
+
+def test_edge_leaving_map_rejected(cspace):
+    assert not is_edge_free(cspace, (1.0, 3.0), (-0.5, 3.0))
+
+
+def test_large_step_can_miss_obstacle(cspace):
+    # with a 2 m step only the two free endpoints get checked
+    assert is_edge_free(cspace, (2.0, 2.15), (4.0, 2.15), step=2.0)
