@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from hw02_planner.grid import GridMap
 from hw02_planner.cspace import build_cspace, is_free
-from hw02_planner.prm import sample_free_configurations, points_along_segment, is_edge_free
+from hw02_planner.prm import (sample_free_configurations, points_along_segment, is_edge_free, neighbor_candidates, connect_roadmap, build_adjacency, build_prm)
 
 NPZ = Path.home() / 'robotics-course-HW/build/hw02/demo_map/raw_map.npz'
 
@@ -82,3 +82,54 @@ def test_edge_leaving_map_rejected(cspace):
 def test_large_step_can_miss_obstacle(cspace):
     # with a 2 m step only the two free endpoints get checked
     assert is_edge_free(cspace, (2.0, 2.15), (4.0, 2.15), step=2.0)
+
+
+
+# ---------- Step 3: roadmap ----------
+
+def test_neighbor_candidates_small():
+    nodes = np.array([[0.0, 0.0], [1.0, 0.0], [2.4, 0.0], [10.0, 0.0]])
+    pairs = neighbor_candidates(nodes, k=1, max_distance=1.5)
+    # node 3 is farther than 1.5 m from everyone, so it gets no pair
+    assert {tuple(p) for p in pairs} == {(0, 1), (1, 2)}
+
+
+def test_pairs_unique_and_ordered():
+    nodes = np.random.default_rng(0).uniform(0, 5, (200, 2))
+    pairs = neighbor_candidates(nodes, k=8, max_distance=1.0)
+    assert np.all(pairs[:, 0] < pairs[:, 1])
+    assert len({tuple(p) for p in pairs}) == len(pairs)
+
+
+def test_connect_rejects_edges_through_pillar(cspace):
+    nodes = np.array([[2.0, 2.15], [4.0, 2.15], [2.0, 3.0], [4.0, 3.0]])
+    all_pairs = np.array([[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]])
+    edges, costs = connect_roadmap(cspace, nodes, all_pairs)
+    # (0,1), (0,3) and (1,2) cross the pillar at (3, 2.15)
+    assert {tuple(e) for e in edges} == {(0, 2), (1, 3), (2, 3)}
+    assert np.allclose(sorted(costs), [0.85, 0.85, 2.0])
+
+
+def test_adjacency_both_directions():
+    edges = np.array([[0, 1], [1, 2]])
+    adjacency = build_adjacency(3, edges, np.array([1.0, 2.0]))
+    assert adjacency[0] == [(1, 1.0)]
+    assert sorted(adjacency[1]) == [(0, 1.0), (2, 2.0)]
+    assert adjacency[2] == [(1, 2.0)]
+
+
+def test_build_prm(cspace):
+    roadmap = build_prm(cspace, 400, k=10, max_distance=1.5, rng=np.random.default_rng(0))
+    assert len(roadmap.nodes) == 400
+    assert len(roadmap.edges) > 0
+    assert np.all(roadmap.costs <= 1.5 + 1e-9)
+    lengths = np.linalg.norm(roadmap.nodes[roadmap.edges[:, 0]] - roadmap.nodes[roadmap.edges[:, 1]], axis=1)
+    assert np.allclose(roadmap.costs, lengths)
+    for i, j in roadmap.edges[:50]:
+        assert is_edge_free(cspace, roadmap.nodes[i], roadmap.nodes[j])
+
+
+def test_build_prm_reproducible(cspace):
+    a = build_prm(cspace, 300, k=10, max_distance=1.5, rng=np.random.default_rng(1))
+    b = build_prm(cspace, 300, k=10, max_distance=1.5, rng=np.random.default_rng(1))
+    assert np.array_equal(a.edges, b.edges)

@@ -1,8 +1,10 @@
 """Probabilistic roadmap (PRM) over the configuration space."""
+from dataclasses import dataclass
+
 import numpy as np
+from scipy.spatial import cKDTree
 
 from hw02_planner.cspace import is_free
-
 
 def random_points_in_map(cspace, count, rng):
     """Uniform random (x, y) points over the whole map area, shape (count, 2)."""
@@ -59,3 +61,61 @@ def is_edge_free(cspace, p, q, step=None):
         step = cspace.resolution / 4
     points = points_along_segment(p, q, step)
     return bool(np.all(is_free(cspace, points[:, 0], points[:, 1])))
+
+
+@dataclass
+class Roadmap:
+    nodes: np.ndarray      # (n, 2) free configurations
+    edges: np.ndarray      # (m, 2) node index pairs, i < j
+    costs: np.ndarray      # (m,) edge lengths in metres
+    adjacency: list        # adjacency[i] = [(j, cost), ...]
+    attempts: int          # sampling draws used
+
+
+def neighbor_candidates(nodes, k, max_distance):
+    """Pairs (i, j), i < j, where j is one of the k nearest nodes of i, closer than max_distance."""
+    if len(nodes) < 2:
+        return np.empty((0, 2), dtype=int)
+    tree = cKDTree(nodes)
+    # k + 1 because every node finds itself first
+    k_query = min(k + 1, len(nodes))
+    distances, indices = tree.query(nodes, k=k_query, distance_upper_bound=max_distance)
+
+    pairs = set()
+    for i in range(len(nodes)):
+        for dist, j in zip(distances[i], indices[i]):
+            # neighbours beyond max_distance come back with distance inf
+            if j == i or not np.isfinite(dist):
+                continue
+            # store each undirected pair once
+            pairs.add((min(i, int(j)), max(i, int(j))))
+    return np.array(sorted(pairs), dtype=int).reshape(-1, 2)
+
+
+def connect_roadmap(cspace, nodes, pairs):
+    """Keep the candidate pairs whose straight segment is collision free. Returns (edges, costs)."""
+    edges = []
+    costs = []
+    for i, j in pairs:
+        if is_edge_free(cspace, nodes[i], nodes[j]):
+            edges.append((i, j))
+            costs.append(float(np.linalg.norm(nodes[i] - nodes[j])))
+    return np.array(edges, dtype=int).reshape(-1, 2), np.array(costs, dtype=float)
+
+
+def build_adjacency(n_nodes, edges, costs):
+    """adjacency[i] = list of (neighbour, cost). Each edge is added in both directions."""
+    adjacency = [[] for _ in range(n_nodes)]
+    for (i, j), cost in zip(edges, costs):
+        adjacency[i].append((int(j), float(cost)))
+        adjacency[j].append((int(i), float(cost)))
+    return adjacency
+
+
+def build_prm(cspace, n_samples, k, max_distance, rng):
+    """Sample free configurations and connect nearby ones into a roadmap."""
+    nodes, attempts = sample_free_configurations(cspace, n_samples, rng)
+    pairs = neighbor_candidates(nodes, k, max_distance)
+    edges, costs = connect_roadmap(cspace, nodes, pairs)
+    adjacency = build_adjacency(len(nodes), edges, costs)
+    return Roadmap(nodes, edges, costs, adjacency, attempts)
