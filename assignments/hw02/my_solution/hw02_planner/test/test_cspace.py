@@ -11,14 +11,14 @@ NPZ = Path.home() / 'robotics-course-HW/build/hw02/demo_map/raw_map.npz'
 @pytest.fixture
 def maps():
     """Raw 'wide' map + its C-space. Skips (not fails) if the saved map is missing."""
-    # The saved map lives in build/ (not in git). On another machine, skip instead of failing.
+    # the saved map is under build/, which is not committed
     if not NPZ.exists():
         pytest.skip('raw_map.npz not found: run read_map.py first')
     raw = GridMap.from_npz(NPZ)
     return raw, build_cspace(raw)
 
 
-# ---------- Tests on the real saved map ----------
+# tests on the saved 'wide' map
 
 def test_same_metadata(maps):
     raw, cs = maps
@@ -64,7 +64,7 @@ def test_vectorized(maps):
     assert list(is_free(cs, xs, ys)) == [True, False, True]
 
 
-# ---------- Tests on small synthetic maps (always run) ----------
+# tests on small synthetic maps, these run everywhere
 
 def test_unknown_is_blocked():
     data = np.zeros((100, 100), dtype=np.int8)

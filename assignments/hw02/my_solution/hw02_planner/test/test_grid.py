@@ -5,10 +5,10 @@ import pytest
 from hw02_planner.grid import GridMap
 
 NPZ = Path.home() / 'robotics-course-HW/build/hw02/demo_map/raw_map.npz'
-# The saved map lives in build/ (not in git). On another machine, skip instead of failing.
+
+# the saved map is under build/, which is not committed
 if not NPZ.exists():
     pytest.skip('raw_map.npz not found: run read_map.py first', allow_module_level=True)
-
 
 @pytest.fixture
 def m():
@@ -23,7 +23,7 @@ def test_metadata(m):
 def test_known_points(m):
     assert tuple(m.world_to_grid(0.0125, 0.0125)) == (0, 0)
     assert tuple(m.world_to_grid(1.0, 3.0)) == (120, 40)      # row = Y, col = X
-    assert tuple(m.world_to_grid(2.5, 1.0)) == (40, 100)      # the example you solved
+    assert tuple(m.world_to_grid(2.5, 1.0)) == (40, 100)
     assert m.grid_to_world(120, 40) == pytest.approx((1.0125, 3.0125))
 
 
